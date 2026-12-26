@@ -24,7 +24,9 @@ export function HeroSection({
   onDownloadLatest,
   isDownloading,
 }: HeroSectionProps) {
-  const readyManifest = manifestState.status === "ready" ? manifestState.envelope.manifest : null;
+  const readyEnvelope = manifestState.status === "ready" ? manifestState.envelope : null;
+  const readyManifest = readyEnvelope?.manifest ?? null;
+  const isGitHubSource = readyEnvelope?.source === "github-releases";
 
   return (
     <section
@@ -120,7 +122,7 @@ export function HeroSection({
           <div className="mt-8 flex flex-wrap items-center gap-x-6 gap-y-2 text-xs text-[#A1AAB5]">
             <span className="inline-flex items-center gap-1.5">
               <ShieldCheck className="h-4 w-4 text-[#21F1A8]" />
-              ECDSA P-256 signed manifest
+              {isGitHubSource ? "GitHub Releases (HTTPS)" : "ECDSA P-256 signed manifest"}
             </span>
             <span className="inline-flex items-center gap-1.5 font-mono">
               SHA-256 verified APK

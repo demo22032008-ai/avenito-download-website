@@ -2,6 +2,7 @@
 
 import React, { useCallback, useEffect, useState } from "react";
 import {
+  isGitHubReleaseUrl,
   isTrustedApkUrl,
   validateManifestEnvelope,
   validateStoredReleases,
@@ -167,7 +168,29 @@ export function DownloadPortalClient() {
         downloadedBytes: 0,
         totalBytes: null,
         activeUrl: url,
-        message: "Blocked untrusted download URL. Only HTTPS Vercel Blob APK links are allowed.",
+        message: "Blocked untrusted download URL. Only HTTPS Vercel Blob or GitHub Release APK links are allowed.",
+      });
+      return;
+    }
+
+    // GitHub Releases redirects to objects.githubusercontent.com (no browser CORS),
+    // so trigger the native HTTPS download immediately for instant full-speed progress.
+    if (isGitHubReleaseUrl(url)) {
+      const anchor = document.createElement("a");
+      anchor.href = url;
+      anchor.download = filename;
+      anchor.rel = "noopener noreferrer";
+      document.body.appendChild(anchor);
+      anchor.click();
+      anchor.remove();
+
+      setDownloadState({
+        status: "completed",
+        percent: null,
+        downloadedBytes: 0,
+        totalBytes: null,
+        activeUrl: url,
+        message: "Download started via GitHub Releases.",
       });
       return;
     }

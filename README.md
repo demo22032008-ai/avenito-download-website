@@ -1,24 +1,21 @@
 # Avenito Android Download Website
 
-Official public download portal and update API for the **Avenito** Android application.
+Official public download portal and release API for the **Avenito** Android application.
 
-## Architecture
+## Release Sources
 
-Single Vercel project reading directly from Vercel Blob (`@vercel/blob`, server-only):
-
-- `GET /api/updates/manifest` — serves the exact raw `releases/manifest.json` bytes from Vercel Blob (cross-checked against `releases/manifest.sig`) with `no-store` headers so Android ECDSA P-256 verification remains 100% intact.
-- `GET /api/updates/releases` — lists preserved immutable APK releases (`releases/avenito-v<name>-vc<code>.apk`) directly from Vercel Blob, enriched with changelog metadata from archived `releases/manifest-vc<code>.json` snapshots.
-- `/` and `/download` — public download portal UI.
+1. **GitHub Releases** (default: `demo22032008-ai/Avenito-apk`) — automatically serves the latest published `.apk` asset, version name/code, file size, release notes, download count, and native SHA-256 digest with **zero tokens required** for public repositories.
+2. **Vercel Blob (optional)** — when `BLOB_READ_WRITE_TOKEN` is set and `releases/manifest.json` exists, `GET /api/updates/manifest` serves the exact raw ECDSA P-256 signed manifest bytes verbatim for strict Android in-app signature verification.
 
 ## Environment Variables
 
-Copy `.env.example` to `.env.local` (or set in Vercel Project Settings → Environment Variables):
+All environment variables are optional for public GitHub Releases:
 
 ```bash
-BLOB_READ_WRITE_TOKEN=vercel_blob_rw_...
+GITHUB_RELEASES_REPO=demo22032008-ai/Avenito-apk
+# GITHUB_TOKEN=           # optional server-only token for higher API rate limits
+# BLOB_READ_WRITE_TOKEN=  # optional server-only token for signed Blob manifests
 ```
-
-> Never put `BLOB_READ_WRITE_TOKEN`, `UPDATE_SIGNING_PRIVATE_KEY_PEM`, or `RELEASE_PUBLISH_TOKEN` in client code or git. Manifest signing remains strictly outside this public website.
 
 ## Development & Verification
 
@@ -28,11 +25,3 @@ npm run dev
 npm run typecheck
 npm run build
 ```
-
-## Adding Real Screenshots
-
-Place real Android device captures in `public/images/screenshots/`:
-- `home.png`
-- `groups.png`
-- `library.png`
-- `tools.png`

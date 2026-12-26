@@ -329,38 +329,62 @@ export function LatestReleaseCard({
               </dl>
 
               {/* SHA-256 & Verification Bar */}
-              <div className="mt-4 flex flex-col gap-3 rounded-2xl border border-white/8 bg-[#080B10]/75 p-4 sm:flex-row sm:items-center sm:justify-between">
-                <div className="min-w-0">
-                  <p className="flex items-center gap-1.5 text-[11px] font-medium text-[#21F1A8]">
-                    <ShieldCheck className="h-3.5 w-3.5 shrink-0" />
-                    SHA-256 Checksum ({algorithm})
-                  </p>
-                  <p
-                    className="mt-1 truncate font-mono text-xs text-white/90"
-                    title={manifest.apkSha256}
+              {manifest.apkSha256 && (
+                <div className="mt-4 flex flex-col gap-3 rounded-2xl border border-white/8 bg-[#080B10]/75 p-4 sm:flex-row sm:items-center sm:justify-between">
+                  <div className="min-w-0">
+                    <p className="flex items-center gap-1.5 text-[11px] font-medium text-[#21F1A8]">
+                      <ShieldCheck className="h-3.5 w-3.5 shrink-0" />
+                      SHA-256 Checksum ({algorithm})
+                    </p>
+                    <p
+                      className="mt-1 truncate font-mono text-xs text-white/90"
+                      title={manifest.apkSha256}
+                    >
+                      <span className="hidden sm:inline">{manifest.apkSha256}</span>
+                      <span className="sm:hidden">{truncateChecksum(manifest.apkSha256)}</span>
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => handleCopyChecksum(manifest.apkSha256)}
+                    className="inline-flex shrink-0 items-center justify-center gap-1.5 rounded-lg border border-white/12 bg-white/[0.04] px-3 py-2 text-xs font-medium text-white transition hover:border-[#21F1A8]/40"
                   >
-                    <span className="hidden sm:inline">{manifest.apkSha256}</span>
-                    <span className="sm:hidden">{truncateChecksum(manifest.apkSha256)}</span>
-                  </p>
+                    {copiedChecksum ? (
+                      <>
+                        <Check className="h-3.5 w-3.5 text-[#21F1A8]" />
+                        Copied
+                      </>
+                    ) : (
+                      <>
+                        <Copy className="h-3.5 w-3.5" />
+                        Copy Hash
+                      </>
+                    )}
+                  </button>
                 </div>
-                <button
-                  type="button"
-                  onClick={() => handleCopyChecksum(manifest.apkSha256)}
-                  className="inline-flex shrink-0 items-center justify-center gap-1.5 rounded-lg border border-white/12 bg-white/[0.04] px-3 py-2 text-xs font-medium text-white transition hover:border-[#21F1A8]/40"
-                >
-                  {copiedChecksum ? (
-                    <>
-                      <Check className="h-3.5 w-3.5 text-[#21F1A8]" />
-                      Copied
-                    </>
-                  ) : (
-                    <>
-                      <Copy className="h-3.5 w-3.5" />
-                      Copy Hash
-                    </>
-                  )}
-                </button>
-              </div>
+              )}
+
+              {manifestState.envelope.source === "github-releases" &&
+                manifestState.envelope.releaseUrl && (
+                  <div className="mt-3 flex flex-wrap items-center justify-between gap-2 px-1 text-xs text-[#A1AAB5]">
+                    <span>
+                      Hosted on GitHub Releases
+                      {manifestState.envelope.tagName ? ` · Tag ${manifestState.envelope.tagName}` : ""}
+                      {typeof manifestState.envelope.downloadCount === "number"
+                        ? ` · ${manifestState.envelope.downloadCount} downloads`
+                        : ""}
+                    </span>
+                    <a
+                      href={manifestState.envelope.releaseUrl}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="inline-flex items-center gap-1 text-[#21F1A8] transition hover:underline"
+                    >
+                      View release on GitHub
+                      <ExternalLink className="h-3 w-3" />
+                    </a>
+                  </div>
+                )}
 
               {/* Android requirement & changelog preview */}
               <div className="mt-6 flex flex-col gap-4 border-t border-white/8 pt-6 sm:flex-row sm:items-start sm:justify-between">

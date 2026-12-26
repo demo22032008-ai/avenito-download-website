@@ -1,5 +1,9 @@
 import { NextResponse } from "next/server";
-import { fetchLatestManifestRaw } from "@/lib/blob-releases";
+import { fetchLatestManifestRaw, isBlobConfigured } from "@/lib/blob-releases";
+import {
+  buildGitHubManifestEnvelope,
+  fetchGitHubApkReleases,
+} from "@/lib/github-releases";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -12,36 +16,60 @@ const NO_CACHE_HEADERS = {
 };
 
 /**
- * Public HTTPS endpoint consumed by both the Avenito Android updater and /download portal.
- * Reads `releases/manifest.json` (and cross-checks `releases/manifest.sig`) directly from
- * Vercel Blob using server-only BLOB_READ_WRITE_TOKEN.
- *
- * Zero circular HTTP proxying. Returns exact raw manifest bytes verbatim so Android
- * ECDSA P-256 signature verification over `manifestJson` remains intact.
+ * Public HTTPS release manifest endpoint:
+ *   1. If an ECDSA-signed manifest exists in Vercel Blob (`releases/manifest.json`),
+ *      serves the exact raw bytes verbatim so Android's strict signature verification succeeds.
+ *   2. Otherwise, falls back to the latest published APK from GitHub Releases
+ *      (demo22032008-ai/Avenito-apk), clearly marked `source: "github-releases"` with its SHA-256 digest.
  */
 export async function GET() {
+  // 1. Prefer ECDSA P-256 signed Vercel Blob manifest when configured and present
+  if (isBlobConfigured()) {
+    try {
+      const blobResult = await fetchLatestManifestRaw();
+      if (blobResult.ok) {
+        return new NextResponse(blobResult.rawJson, {
+          status: 200,
+          headers: {
+            ...NO_CACHE_HEADERS,
+            "Content-Type": "application/json; charset=utf-8",
+          },
+        });
+      }
+      // If Blob is configured but has an integrity error (not just NO_RELEASE), surface it
+      if (blobResult.code !== "NO_RELEASE") {
+        return NextResponse.json(
+          { error: blobResult.error, code: blobResult.code },
+          { status: blobResult.status, headers: NO_CACHE_HEADERS }
+        );
+      }
+    } catch {
+      // Fall through to GitHub Releases if Blob read fails transiently
+    }
+  }
+
+  // 2. GitHub Releases fallback (primary when hosting large APKs on GitHub Releases)
   try {
-    const result = await fetchLatestManifestRaw();
-    if (!result.ok) {
+    const githubReleases = await fetchGitHubApkReleases();
+    const latest = githubReleases[0];
+    if (!latest) {
       return NextResponse.json(
-        { error: result.error, code: result.code },
-        { status: result.status, headers: NO_CACHE_HEADERS }
+        { error: "No APK release has been published yet.", code: "NO_RELEASE" },
+        { status: 404, headers: NO_CACHE_HEADERS }
       );
     }
 
-    return new NextResponse(result.rawJson, {
+    const envelope = buildGitHubManifestEnvelope(latest);
+    return NextResponse.json(envelope, {
       status: 200,
-      headers: {
-        ...NO_CACHE_HEADERS,
-        "Content-Type": "application/json; charset=utf-8",
-      },
+      headers: NO_CACHE_HEADERS,
     });
   } catch (err) {
     const message =
-      err instanceof Error ? err.message : "Failed to fetch release manifest from Vercel Blob.";
+      err instanceof Error ? err.message : "Failed to fetch release from GitHub Releases.";
     return NextResponse.json(
-      { error: message, code: "MANIFEST_FETCH_ERROR" },
-      { status: 500, headers: NO_CACHE_HEADERS }
+      { error: message, code: "GITHUB_FETCH_ERROR" },
+      { status: 502, headers: NO_CACHE_HEADERS }
     );
   }
 }

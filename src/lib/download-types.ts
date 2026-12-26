@@ -1,7 +1,9 @@
 /**
  * Client-safe types and strict runtime validators for the public Avenito download portal.
- * Mirrors the server schema in src/lib/release-signing.ts WITHOUT importing any server-only
- * modules, Vercel Blob tokens, or private signing keys.
+ * Supports both:
+ *   1. ECDSA P-256 signed Vercel Blob manifests (source: "vercel-blob")
+ *   2. Public GitHub Releases APK assets (source: "github-releases")
+ * ZERO imports of server-only modules, Vercel Blob tokens, or private signing keys.
  */
 
 export interface PublicReleaseManifest {
@@ -21,12 +23,16 @@ export interface PublicReleaseManifest {
 }
 
 export interface PublicSignedManifestEnvelope {
+  source: "vercel-blob" | "github-releases";
   algorithm: string;
   manifestJson: string;
   signature: string;
   manifestSha256: string;
   manifest: PublicReleaseManifest;
   publishedAt: string;
+  tagName?: string;
+  releaseUrl?: string;
+  downloadCount?: number;
 }
 
 export interface StoredApkRelease {
@@ -34,6 +40,15 @@ export interface StoredApkRelease {
   url: string;
   sizeBytes: number;
   uploadedAt: string;
+  versionName?: string;
+  versionCode?: number | null;
+  changelog?: string[];
+  releaseDate?: string;
+  tagName?: string;
+  releaseUrl?: string;
+  sha256?: string | null;
+  downloadCount?: number;
+  source?: "github" | "blob";
 }
 
 export interface ParsedApkRelease extends StoredApkRelease {
@@ -55,14 +70,32 @@ export type ReleasesLoadState =
   | { status: "error"; message: string };
 
 /**
- * Validates that a download URL strictly uses HTTPS and points to Vercel Blob storage
- * (matching the server-side guarantee in src/lib/blob-releases.ts).
+ * Validates that a download URL strictly uses HTTPS and points to either:
+ *   - Vercel Blob storage (*.blob.vercel-storage.com), OR
+ *   - GitHub Releases (https://github.com/<owner>/<repo>/releases/download/...*.apk)
  */
 export function isTrustedApkUrl(rawUrl: string): boolean {
   try {
     const parsed = new URL(rawUrl);
     if (parsed.protocol !== "https:") return false;
-    return parsed.hostname.endsWith(".blob.vercel-storage.com");
+    if (parsed.hostname.endsWith(".blob.vercel-storage.com")) return true;
+    if (
+      parsed.hostname === "github.com" &&
+      parsed.pathname.includes("/releases/download/") &&
+      parsed.pathname.toLowerCase().endsWith(".apk")
+    ) {
+      return true;
+    }
+    return false;
+  } catch {
+    return false;
+  }
+}
+
+export function isGitHubReleaseUrl(rawUrl: string): boolean {
+  try {
+    const parsed = new URL(rawUrl);
+    return parsed.protocol === "https:" && parsed.hostname === "github.com";
   } catch {
     return false;
   }
@@ -90,7 +123,10 @@ export function validateManifestEnvelope(
     return { ok: false, error: "Release manifest payload is missing." };
   }
 
-  if (typeof obj.algorithm !== "string" || typeof obj.signature !== "string" || !obj.signature) {
+  const isGitHub = obj.source === "github-releases";
+  const algorithm = typeof obj.algorithm === "string" ? obj.algorithm : "";
+
+  if (!isGitHub && (!algorithm || typeof obj.signature !== "string" || !obj.signature)) {
     return { ok: false, error: "Release manifest signature metadata is missing." };
   }
 
@@ -114,7 +150,8 @@ export function validateManifestEnvelope(
     return { ok: false, error: "Release APK size metadata is invalid." };
   }
 
-  if (!isValidSha256Hex(manifest.apkSha256)) {
+  const shaRaw = typeof manifest.apkSha256 === "string" ? manifest.apkSha256.toLowerCase() : "";
+  if (!isGitHub && !isValidSha256Hex(shaRaw)) {
     return { ok: false, error: "Release SHA-256 checksum is malformed." };
   }
 
@@ -129,11 +166,15 @@ export function validateManifestEnvelope(
   return {
     ok: true,
     envelope: {
-      algorithm: obj.algorithm,
+      source: isGitHub ? "github-releases" : "vercel-blob",
+      algorithm: algorithm || (isGitHub ? "GitHub-Release" : "SHA256withECDSA"),
       manifestJson: typeof obj.manifestJson === "string" ? obj.manifestJson : "",
-      signature: obj.signature,
+      signature: typeof obj.signature === "string" ? obj.signature : "",
       manifestSha256: typeof obj.manifestSha256 === "string" ? obj.manifestSha256 : "",
       publishedAt: typeof obj.publishedAt === "string" ? obj.publishedAt : String(manifest.releaseDate ?? ""),
+      tagName: typeof obj.tagName === "string" ? obj.tagName : undefined,
+      releaseUrl: typeof obj.releaseUrl === "string" ? obj.releaseUrl : undefined,
+      downloadCount: typeof obj.downloadCount === "number" ? obj.downloadCount : undefined,
       manifest: {
         schemaVersion: 1,
         packageName: manifest.packageName,
@@ -148,7 +189,7 @@ export function validateManifestEnvelope(
         apkUrl: manifest.apkUrl,
         apkPathname: typeof manifest.apkPathname === "string" ? manifest.apkPathname : "",
         apkSizeBytes: manifest.apkSizeBytes,
-        apkSha256: manifest.apkSha256.toLowerCase(),
+        apkSha256: isValidSha256Hex(shaRaw) ? shaRaw : "",
       },
     },
   };
@@ -156,7 +197,7 @@ export function validateManifestEnvelope(
 
 /**
  * Validates and filters the response returned by GET /api/updates/releases.
- * Keeps only HTTPS Vercel Blob APK entries.
+ * Keeps only HTTPS Vercel Blob or GitHub Releases APK entries.
  */
 export function validateStoredReleases(data: unknown): StoredApkRelease[] {
   if (!data || typeof data !== "object") return [];
@@ -168,7 +209,7 @@ export function validateStoredReleases(data: unknown): StoredApkRelease[] {
     const r = item as Record<string, unknown>;
     return (
       typeof r.pathname === "string" &&
-      r.pathname.endsWith(".apk") &&
+      r.pathname.toLowerCase().endsWith(".apk") &&
       typeof r.url === "string" &&
       isTrustedApkUrl(r.url) &&
       typeof r.sizeBytes === "number" &&
@@ -179,8 +220,8 @@ export function validateStoredReleases(data: unknown): StoredApkRelease[] {
 }
 
 /**
- * Extracts versionName and versionCode from immutable Blob pathnames formatted as:
- *   releases/avenito-v<versionName>-vc<versionCode>.apk
+ * Extracts versionName and versionCode from either explicit fields or filenames formatted as:
+ *   avenito-v<versionName>-vc<versionCode>.apk
  */
 export function parseApkFilename(
   release: StoredApkRelease,
@@ -188,13 +229,19 @@ export function parseApkFilename(
   latestVersionCode?: number
 ): ParsedApkRelease {
   const filename = release.pathname.split("/").pop() || release.pathname;
-  const match = filename.match(/^avenito-v([a-zA-Z0-9._-]+)-vc(\d+)\.apk$/);
+  const match = filename.match(/^avenito-v([a-zA-Z0-9._-]+)-vc(\d+)\.apk$/i);
 
-  const versionName = match?.[1] ?? filename.replace(/\.apk$/i, "");
-  const versionCode = match?.[2] ? Number.parseInt(match[2], 10) : null;
+  const versionName = release.versionName || match?.[1] || filename.replace(/\.apk$/i, "");
+  const versionCode =
+    typeof release.versionCode === "number"
+      ? release.versionCode
+      : match?.[2]
+      ? Number.parseInt(match[2], 10)
+      : null;
+
   const isLatest =
     Boolean(latestPathname && release.pathname === latestPathname) ||
-    Boolean(latestVersionCode && versionCode === latestVersionCode);
+    Boolean(latestVersionCode && versionCode !== null && versionCode === latestVersionCode);
 
   return {
     ...release,
