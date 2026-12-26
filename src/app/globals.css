@@ -1,0 +1,19 @@
+@import "tailwindcss";
+
+* {
+  box-sizing: border-box;
+}
+
+button:not(:disabled),
+a[href] {
+  cursor: pointer;
+}
+
+html,
+body {
+  background-color: #080b10;
+  color: #ffffff;
+  min-height: 100vh;
+  overflow-x: hidden;
+  scroll-behavior: smooth;
+}
