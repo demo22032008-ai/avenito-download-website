@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { fetchLatestManifestRaw } from "@/lib/blob-releases";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -10,60 +11,37 @@ const NO_CACHE_HEADERS = {
   "Surrogate-Control": "no-store",
 };
 
-function getUpstreamBaseUrl(): string | null {
-  const raw = process.env.RELEASE_API_BASE_URL?.trim();
-  if (!raw) return null;
-  try {
-    const parsed = new URL(raw);
-    if (parsed.protocol !== "https:" && parsed.hostname !== "localhost" && parsed.hostname !== "127.0.0.1") {
-      return null;
-    }
-    return raw.replace(/\/+$/, "");
-  } catch {
-    return null;
-  }
-}
-
 /**
- * Read-only proxy to the existing Avenito website admin /api/updates/manifest endpoint.
- * Keeps zero secrets or Vercel Blob tokens in this public website repository.
+ * Public HTTPS endpoint consumed by both the Avenito Android updater and /download portal.
+ * Reads `releases/manifest.json` (and cross-checks `releases/manifest.sig`) directly from
+ * Vercel Blob using server-only BLOB_READ_WRITE_TOKEN.
+ *
+ * Zero circular HTTP proxying. Returns exact raw manifest bytes verbatim so Android
+ * ECDSA P-256 signature verification over `manifestJson` remains intact.
  */
 export async function GET() {
-  const baseUrl = getUpstreamBaseUrl();
-  if (!baseUrl) {
-    return NextResponse.json(
-      {
-        error: "RELEASE_API_BASE_URL is not configured yet. Set it to your deployed Avenito admin URL.",
-        code: "UPSTREAM_UNCONFIGURED",
-      },
-      { status: 503, headers: NO_CACHE_HEADERS }
-    );
-  }
-
   try {
-    const upstreamRes = await fetch(`${baseUrl}/api/updates/manifest?t=${Date.now()}`, {
-      method: "GET",
-      cache: "no-store",
-      headers: {
-        "Cache-Control": "no-cache, no-store, must-revalidate",
-        Pragma: "no-cache",
-      },
-    });
-    const body = await upstreamRes.text();
-    return new NextResponse(body, {
-      status: upstreamRes.status,
+    const result = await fetchLatestManifestRaw();
+    if (!result.ok) {
+      return NextResponse.json(
+        { error: result.error, code: result.code },
+        { status: result.status, headers: NO_CACHE_HEADERS }
+      );
+    }
+
+    return new NextResponse(result.rawJson, {
+      status: 200,
       headers: {
         ...NO_CACHE_HEADERS,
-        "Content-Type": upstreamRes.headers.get("content-type") || "application/json",
+        "Content-Type": "application/json; charset=utf-8",
       },
     });
-  } catch {
+  } catch (err) {
+    const message =
+      err instanceof Error ? err.message : "Failed to fetch release manifest from Vercel Blob.";
     return NextResponse.json(
-      {
-        error: "Could not reach the upstream Avenito release server.",
-        code: "UPSTREAM_FETCH_ERROR",
-      },
-      { status: 502, headers: NO_CACHE_HEADERS }
+      { error: message, code: "MANIFEST_FETCH_ERROR" },
+      { status: 500, headers: NO_CACHE_HEADERS }
     );
   }
 }

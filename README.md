@@ -1,34 +1,30 @@
 # Avenito Android Download Website
 
-Official public download portal for the **Avenito** Android application.
+Official public download portal and update API for the **Avenito** Android application.
 
 ## Architecture
 
-This standalone Next.js (App Router) site connects directly to the existing **Avenito website admin** release endpoints without duplicating Vercel Blob storage or exposing any private keys/tokens:
+Single Vercel project reading directly from Vercel Blob (`@vercel/blob`, server-only):
 
-- `GET /api/updates/manifest` — proxies the latest ECDSA P-256 signed release manifest with `no-store` headers.
-- `GET /api/updates/releases` — proxies the preserved list of immutable APK releases stored in Vercel Blob.
+- `GET /api/updates/manifest` — serves the exact raw `releases/manifest.json` bytes from Vercel Blob (cross-checked against `releases/manifest.sig`) with `no-store` headers so Android ECDSA P-256 verification remains 100% intact.
+- `GET /api/updates/releases` — lists preserved immutable APK releases (`releases/avenito-v<name>-vc<code>.apk`) directly from Vercel Blob, enriched with changelog metadata from archived `releases/manifest-vc<code>.json` snapshots.
+- `/` and `/download` — public download portal UI.
 
 ## Environment Variables
 
-Copy `.env.example` to `.env.local` (or set in Vercel project settings):
+Copy `.env.example` to `.env.local` (or set in Vercel Project Settings → Environment Variables):
 
 ```bash
-RELEASE_API_BASE_URL=https://your-avenito-admin.vercel.app
+BLOB_READ_WRITE_TOKEN=vercel_blob_rw_...
 ```
 
-> Never put `BLOB_READ_WRITE_TOKEN`, `UPDATE_SIGNING_PRIVATE_KEY_PEM`, or `RELEASE_PUBLISH_TOKEN` in this repository.
+> Never put `BLOB_READ_WRITE_TOKEN`, `UPDATE_SIGNING_PRIVATE_KEY_PEM`, or `RELEASE_PUBLISH_TOKEN` in client code or git. Manifest signing remains strictly outside this public website.
 
-## Development
+## Development & Verification
 
 ```bash
 npm install
 npm run dev
-```
-
-## Verification
-
-```bash
 npm run typecheck
 npm run build
 ```

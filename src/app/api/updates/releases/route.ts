@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { isBlobConfigured, listStoredApkReleases } from "@/lib/blob-releases";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -10,59 +11,29 @@ const NO_CACHE_HEADERS = {
   "Surrogate-Control": "no-store",
 };
 
-function getUpstreamBaseUrl(): string | null {
-  const raw = process.env.RELEASE_API_BASE_URL?.trim();
-  if (!raw) return null;
-  try {
-    const parsed = new URL(raw);
-    if (parsed.protocol !== "https:" && parsed.hostname !== "localhost" && parsed.hostname !== "127.0.0.1") {
-      return null;
-    }
-    return raw.replace(/\/+$/, "");
-  } catch {
-    return null;
-  }
-}
-
 /**
- * Read-only proxy to the existing Avenito website admin /api/updates/releases endpoint.
+ * Public read-only listing of preserved immutable APK releases directly from Vercel Blob.
+ * Zero circular HTTP proxying and zero exposed credentials.
  */
 export async function GET() {
-  const baseUrl = getUpstreamBaseUrl();
-  if (!baseUrl) {
+  if (!isBlobConfigured()) {
     return NextResponse.json(
-      {
-        error: "RELEASE_API_BASE_URL is not configured yet. Set it to your deployed Avenito admin URL.",
-        code: "UPSTREAM_UNCONFIGURED",
-      },
+      { error: "BLOB_READ_WRITE_TOKEN is not configured on this server.", code: "BLOB_UNCONFIGURED" },
       { status: 503, headers: NO_CACHE_HEADERS }
     );
   }
 
   try {
-    const upstreamRes = await fetch(`${baseUrl}/api/updates/releases?t=${Date.now()}`, {
-      method: "GET",
-      cache: "no-store",
-      headers: {
-        "Cache-Control": "no-cache, no-store, must-revalidate",
-        Pragma: "no-cache",
-      },
-    });
-    const body = await upstreamRes.text();
-    return new NextResponse(body, {
-      status: upstreamRes.status,
-      headers: {
-        ...NO_CACHE_HEADERS,
-        "Content-Type": upstreamRes.headers.get("content-type") || "application/json",
-      },
-    });
-  } catch {
+    const releases = await listStoredApkReleases();
     return NextResponse.json(
-      {
-        error: "Could not reach the upstream Avenito release server.",
-        code: "UPSTREAM_FETCH_ERROR",
-      },
-      { status: 502, headers: NO_CACHE_HEADERS }
+      { releases },
+      { status: 200, headers: NO_CACHE_HEADERS }
+    );
+  } catch (err) {
+    const message = err instanceof Error ? err.message : "Failed to list releases from Vercel Blob.";
+    return NextResponse.json(
+      { error: message, code: "RELEASES_FETCH_ERROR" },
+      { status: 500, headers: NO_CACHE_HEADERS }
     );
   }
 }
