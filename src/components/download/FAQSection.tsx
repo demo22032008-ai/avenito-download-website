@@ -42,7 +42,7 @@ const FAQ_ITEMS: FAQItem[] = [
   {
     question: "How do I download an older release?",
     answer:
-      "Visit the Previous Releases section above to see every archived immutable APK build currently stored in Vercel Blob and download any compatible version.",
+      "Visit the Previous Releases section above to see every archived APK build published on GitHub Releases and download any compatible version.",
   },
 ];
 

@@ -1,20 +1,22 @@
 # Avenito Android Download Website
 
-Official public download portal and release API for the **Avenito** Android application.
+Official public download portal for the **Avenito** Android application, powered 100% by **GitHub Releases** version control.
 
-## Release Sources
+## How It Works
 
-1. **GitHub Releases** (default: `demo22032008-ai/Avenito-apk`) — automatically serves the latest published `.apk` asset, version name/code, file size, release notes, download count, and native SHA-256 digest with **zero tokens required** for public repositories.
-2. **Vercel Blob (optional)** — when `BLOB_READ_WRITE_TOKEN` is set and `releases/manifest.json` exists, `GET /api/updates/manifest` serves the exact raw ECDSA P-256 signed manifest bytes verbatim for strict Android in-app signature verification.
+Every time you publish a new release with an `.apk` asset in **`demo22032008-ai/Avenito-apk`**, this website updates automatically with zero code changes:
+
+- `GET /api/updates/manifest` — returns the latest published APK release (version, build code, file size, changelog, HTTPS URL, and GitHub's native SHA-256 digest) with `no-store` headers.
+- `GET /api/updates/releases` — returns the full release history sorted newest-first.
+- `/` and `/download` — public download portal UI.
 
 ## Environment Variables
 
-All environment variables are optional for public GitHub Releases:
+No environment variables are required for public GitHub Releases. Optional overrides:
 
 ```bash
 GITHUB_RELEASES_REPO=demo22032008-ai/Avenito-apk
-# GITHUB_TOKEN=           # optional server-only token for higher API rate limits
-# BLOB_READ_WRITE_TOKEN=  # optional server-only token for signed Blob manifests
+# GITHUB_TOKEN=   # optional server-only token for higher GitHub API rate limits
 ```
 
 ## Development & Verification
@@ -25,3 +27,13 @@ npm run dev
 npm run typecheck
 npm run build
 ```
+
+## Recommended APK Naming
+
+For automatic version/build detection, name uploaded GitHub Release assets:
+
+```text
+avenito-v<versionName>-vc<versionCode>.apk
+```
+
+Example: `avenito-v1.1.1-vc6.apk`

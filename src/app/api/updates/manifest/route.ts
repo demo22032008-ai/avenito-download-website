@@ -1,8 +1,8 @@
 import { NextResponse } from "next/server";
-import { fetchLatestManifestRaw, isBlobConfigured } from "@/lib/blob-releases";
 import {
   buildGitHubManifestEnvelope,
   fetchGitHubApkReleases,
+  getGitHubReleasesRepo,
 } from "@/lib/github-releases";
 
 export const runtime = "nodejs";
@@ -16,45 +16,21 @@ const NO_CACHE_HEADERS = {
 };
 
 /**
- * Public HTTPS release manifest endpoint:
- *   1. If an ECDSA-signed manifest exists in Vercel Blob (`releases/manifest.json`),
- *      serves the exact raw bytes verbatim so Android's strict signature verification succeeds.
- *   2. Otherwise, falls back to the latest published APK from GitHub Releases
- *      (demo22032008-ai/Avenito-apk), clearly marked `source: "github-releases"` with its SHA-256 digest.
+ * Public HTTPS release manifest endpoint backed exclusively by GitHub Releases.
+ * Reads the latest published `.apk` release directly from the configured GitHub repository
+ * (default: demo22032008-ai/Avenito-apk) with zero caching.
  */
 export async function GET() {
-  // 1. Prefer ECDSA P-256 signed Vercel Blob manifest when configured and present
-  if (isBlobConfigured()) {
-    try {
-      const blobResult = await fetchLatestManifestRaw();
-      if (blobResult.ok) {
-        return new NextResponse(blobResult.rawJson, {
-          status: 200,
-          headers: {
-            ...NO_CACHE_HEADERS,
-            "Content-Type": "application/json; charset=utf-8",
-          },
-        });
-      }
-      // If Blob is configured but has an integrity error (not just NO_RELEASE), surface it
-      if (blobResult.code !== "NO_RELEASE") {
-        return NextResponse.json(
-          { error: blobResult.error, code: blobResult.code },
-          { status: blobResult.status, headers: NO_CACHE_HEADERS }
-        );
-      }
-    } catch {
-      // Fall through to GitHub Releases if Blob read fails transiently
-    }
-  }
-
-  // 2. GitHub Releases fallback (primary when hosting large APKs on GitHub Releases)
   try {
     const githubReleases = await fetchGitHubApkReleases();
     const latest = githubReleases[0];
+
     if (!latest) {
       return NextResponse.json(
-        { error: "No APK release has been published yet.", code: "NO_RELEASE" },
+        {
+          error: `No APK release published yet in ${getGitHubReleasesRepo()}.`,
+          code: "NO_RELEASE",
+        },
         { status: 404, headers: NO_CACHE_HEADERS }
       );
     }

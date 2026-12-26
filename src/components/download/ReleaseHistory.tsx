@@ -49,7 +49,7 @@ export function ReleaseHistory({
               Previous Releases
             </h2>
             <p className="mt-2 text-sm text-[#A1AAB5]">
-              Immutable APK builds preserved in Vercel Blob storage for compatibility and rollback.
+              All published APK builds archived on GitHub Releases for compatibility and rollback.
             </p>
           </div>
           <span className="hidden items-center gap-1.5 rounded-full border border-white/10 bg-[#111720]/80 px-3 py-1.5 font-mono text-[11px] text-[#A1AAB5] sm:inline-flex">
